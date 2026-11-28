@@ -58,4 +58,32 @@ class MotorController {
         digitalWrite(_motorPins[i + 1], HIGH);
       }
     }
+
+    // 좌회전
+    void turnLeft() {
+      // 오른쪽 바퀴 전진
+      for (int i = 0; i < 8; i += 4) {
+        digitalWrite(_motorPins[i], HIGH);
+        digitalWrite(_motorPins[i + 1], LOW);
+      }
+      // 왼쪽 바퀴 후진
+      for (int i = 2; i < 8; i += 4) {
+        digitalWrite(_motorPins[i], LOW);
+        digitalWrite(_motorPins[i + 1], HIGH);
+      }
+    }
+
+    // 우회전
+    void turnRight() {
+      // 왼쪽 바퀴 전진
+      for (int i = 2; i < 8; i += 4) {
+        digitalWrite(_motorPins[i], HIGH);
+        digitalWrite(_motorPins[i + 1], LOW);
+      }
+      // 오른쪽 바퀴 후진
+      for (int i = 0; i < 8; i += 4) {
+        digitalWrite(_motorPins[i], LOW);
+        digitalWrite(_motorPins[i + 1], HIGH);
+      }
+    }
 };
