@@ -16,14 +16,15 @@ State state = MOVE;
 unsigned long lastDecision = 0;
 const unsigned long DECISION_INTERVAL = 100;   // ms
 
-int frontThreshold = 150; // 300mm = 30cm
-int rotateTime = 100; // 250ms
+const int frontThreshold = 150; // 150mm
+const int rotateTime = 150; // 150ms
+const int turnTolerance = 50;  //50mm
 
 unsigned long turnStartTime = 0;
 const unsigned long turnDurationThreshold = 5000; // 5000ms = 5s
 
-int escapeFrontThreshold = 300; // 600mm = 60cm
-int escapeRotateTime = 250; // 500ms
+int escapeFrontThreshold = 300; // 300mm
+int escapeRotateTime = 250; // 250ms
 
 bool turnDir = false;
 
@@ -75,7 +76,7 @@ void loop() {
 
         //
         if(state == TURN) {
-            if(minFront > frontThreshold) {
+            if(minFront > frontThreshold + turnTolerance) {
                 state = MOVE;
             }
             else if(millis() - turnStartTime > turnDurationThreshold) {
