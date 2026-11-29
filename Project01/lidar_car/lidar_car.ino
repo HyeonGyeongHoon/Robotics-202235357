@@ -16,14 +16,16 @@ State state = MOVE;
 unsigned long lastDecision = 0;
 const unsigned long DECISION_INTERVAL = 100;   // ms
 
-int frontThreshold = 300; // 300mm = 30cm
-int rotateTime = 250; // 250ms
+int frontThreshold = 150; // 300mm = 30cm
+int rotateTime = 100; // 250ms
 
 unsigned long turnStartTime = 0;
 const unsigned long turnDurationThreshold = 5000; // 5000ms = 5s
 
-int escapeFrontThreshold = 600; // 600mm = 60cm
-int escapeRotateTime = 500; // 500ms
+int escapeFrontThreshold = 300; // 600mm = 60cm
+int escapeRotateTime = 250; // 500ms
+
+bool turnDir = false;
 
 Lidar lidar;
 MotorController motorController;
@@ -80,7 +82,7 @@ void loop() {
                 state = ESCAPE;
             }
             else {
-                rotate(avgLeft, avgRight, rotateTime);
+                rotate(rotateTime);
             }
         }
         else if (state == MOVE) {
@@ -90,6 +92,7 @@ void loop() {
             else {
                 motorController.stop();
                 delay(50);
+                turnDir = avgLeft > avgRight;
                 state = TURN;
                 turnStartTime = millis();
             }
@@ -98,18 +101,19 @@ void loop() {
         else {
             motorController.backward();
             if(minFront > escapeFrontThreshold) {
-                rotate(avgLeft, avgRight, escapeRotateTime);
+                rotate(escapeRotateTime);
                 state = MOVE;
             }
         }
 
         lastDecision = millis();  // 모든 작업 후 판단 시간 기준 초기화
         Serial.println(minFront);  // 거리값 테스트
+        Serial.println(state);
     }
 }
 
-void rotate(float avgLeft, float avgRight, int duration) {
-    if(avgLeft > avgRight) {
+void rotate(int duration) {
+    if(turnDir) {
         motorController.turnLeft();
         delay(duration);
         motorController.stop();
