@@ -27,10 +27,12 @@ class SimpleObstacleAvoiderAndEscaper(Node):
         self.yaw_tolerance = 0.05
         self.rotation_angle = math.pi / 6  # 30도
 
-        self.turn_start_time = 0.0  # 회전 시작 시간
+        self.turn_start_time = time.time()  # 마지막 직진 시각 (코너에서 시작하는 경우 대비)
         self.turn_duration_threshold = 5  # 회전 지속 한계 시간
         self.escape_front_threshold = 0.5
         self.escape_rotation_angle = math.pi / 3  # 60도
+
+        self.turn_dir = 0
 
     def odom_callback(self, msg: Odometry):
         q = msg.pose.pose.orientation
@@ -64,25 +66,26 @@ class SimpleObstacleAvoiderAndEscaper(Node):
 
         elif self.state == "MOVE":
             if front_min > self.front_threshold:
+                self.turn_start_time = time.time()  # 마지막 직진 시각
+                self.turn_dir = 0
                 ts.twist.linear.x = self.linear_speed
                 ts.twist.angular.z = 0.0
             else:
                 self.state = "TURN"
-                self.turn_start_time = time.time()  # 회전 시간 측정 시작
-
-                turn_dir = 1 if left_avg > right_avg else -1
-                self.target_yaw = self.normalize_angle(self.current_yaw + turn_dir * self.rotation_angle)
+                if self.turn_dir == 0:
+                    self.turn_dir = 1 if left_avg > right_avg else -1
+                self.target_yaw = self.normalize_angle(self.current_yaw + self.turn_dir * self.rotation_angle)
 
                 ts.twist.linear.x = 0.0
-                ts.twist.angular.z = self.angular_speed * turn_dir
+                ts.twist.angular.z = self.angular_speed * self.turn_dir
 
         else :
             ts.twist.linear.x = -self.linear_speed  # 후진
 
             # 기존 임계값보다 여유롭게 후진을 한 뒤, 더 넓은 각으로 회전 후 직진
             if front_min > self.escape_front_threshold:
-                turn_dir = 1 if left_avg > right_avg else -1
-                self.target_yaw = self.normalize_angle(self.current_yaw + turn_dir * self.escape_rotation_angle)
+                self.turn_dir = 1 if left_avg > right_avg else -1
+                self.target_yaw = self.normalize_angle(self.current_yaw + self.turn_dir * self.escape_rotation_angle)
                 self.state = "TURN"
                 self.turn_start_time = time.time()  # 회전 시작 시간 다시 초기화
 
