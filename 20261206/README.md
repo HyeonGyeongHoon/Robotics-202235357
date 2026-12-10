@@ -1,0 +1,421 @@
+# [20261206] Robotics AI 실습 보고서 - Navigation2, Costmap, 경로 계획과 제어
+
+- **학과:** 컴퓨터공학부 (컴퓨터공학전공)
+- **학번:** 202235357
+- **이름:** 현경훈
+- **제출일:** 2026-12-09
+
+---
+
+## 실습 목차 (Summary)
+
+| 번호 | 실습 주제 | 사용 보드 / 환경 | 핵심 이론 및 기술 |
+| :---: | :--- | :--- | :--- |
+| **Ex 1** | Nav2용 월드와 로봇 실행 (`9_navigation`) | Ubuntu 24.04 + ROS 2 Jazzy / Gazebo (gz sim), ros_gz_bridge | 커스텀 월드, 로봇 모델 / 브리지 설정, `cmd_vel` |
+| **Ex 2** | 지도 파일과 RViz2 설정 (`map`, `rviz2`) | Ubuntu 24.04 + ROS 2 Jazzy / nav2_map_server, RViz2 | `map.pgm` / `map.yaml`, Costmap 시각화 |
+| **Ex 3** | Nav2 Bringup과 Costmap, Planner, Controller 설정 (`10_costmap`) | Ubuntu 24.04 + ROS 2 Jazzy / Navigation2 | AMCL, Costmap Layer, NavFn(Dijkstra), MPPI Controller |
+| **참고** | Navigation2, 경로 계획, Look-ahead, 제어 알고리즘, Behavior Tree (이론 정리) | - | Global / Local Planner, DWA, TEB, MPPI, BT |
+
+---
+
+## 1. [실습 1] Nav2용 월드와 로봇 실행 (`9_navigation`)
+
+### 1.1 실습 수행 과정
+- **실습 목표:** Nav2로 자율주행하기 위한 시뮬레이션 환경(커스텀 월드 + TurtleBot3 Burger)을 하나의 launch 파일로 실행한다.
+- **환경 / 회로 구성:**
+  - Ubuntu 24.04 + ROS 2 Jazzy, 패키지 `9_navigation` (ament_python)
+  - 월드 파일은 수업에서 제공받은 20261205의 `6_gazebo/worlds/custom_world.world`를 그대로 사용한다.
+  - 패키지 구성
+
+    | 폴더 | 파일 | 내용 |
+    | :--- | :--- | :--- |
+    | `launch/` | `my_nav_world.launch.py` | Gazebo + 커스텀 월드 + 로봇 생성 + `robot_state_publisher` |
+    | | `spawn_my_burger_edit.launch.py` | 내 패키지의 모델과 브리지 설정으로 로봇 생성 |
+    | `models/turtlebot3_burger/` | `model.sdf`, `model-1_4.sdf`, `model.config` | TurtleBot3 Burger 모델 (20261205 `8_custom_config`의 모델과 같은 파일) |
+    | `config/` | `turtlebot3_burger_bridge.yaml` | Gazebo ↔ ROS 토픽 브리지 설정 |
+
+- **코드 구현 및 디버깅:**
+  - **초기화 (Config):** `setup.py`에서 `glob`으로 `launch`, `config`, `models` 폴더의 파일을 설치 폴더에 등록한다.
+    ```python
+    ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
+    ('share/' + package_name + '/config', glob('config/*.yaml')),
+    ('share/' + package_name + '/models/turtlebot3_burger', glob('models/turtlebot3_burger/*')),
+    ```
+  - **메인 로직:**
+    - **`my_nav_world.launch.py`:** 20261205의 `my_world_edit.launch.py`와 같은 구조이다. `gz_sim.launch.py`로 서버와 GUI를 실행하고, `robot_state_publisher`와 로봇 생성 launch를 가져온다. 시작 위치는 `x_pose=-2.0`, `y_pose=-0.5`이다.
+    - **`spawn_my_burger_edit.launch.py`:** `TURTLEBOT3_MODEL` 환경 변수로 모델 폴더를 정하고, `9_navigation/models/.../model.sdf`로 `ros_gz_sim`의 `create` 노드를 실행해 로봇을 생성한다. 이어서 `ros_gz_bridge`의 `parameter_bridge`를 실행한다.
+    - **브리지 설정 파일 경로:** 20261205의 `spawn_my_burger.launch.py`는 `turtlebot3_gazebo`의 기본 설정을 읽었지만, 이번에는 **내 패키지의 `config/turtlebot3_burger_bridge.yaml`**을 읽는다. 따라서 복사해 둔 브리지 설정이 실제로 적용된다.
+  - **브리지 설정의 `cmd_vel` 타입:** 20261205의 설정은 `geometry_msgs/msg/TwistStamped`였지만, 이번 설정은 `geometry_msgs/msg/Twist`이다. (나머지 항목은 같다.)
+
+    | ROS 토픽 | 메시지 타입 | 방향 |
+    | :--- | :--- | :---: |
+    | `cmd_vel` | `geometry_msgs/msg/Twist` | ROS → Gazebo |
+    | `odom`, `tf`, `imu`, `scan`, `joint_states`, `clock` | 각각 Odometry, TFMessage, Imu, LaserScan, JointState, Clock | Gazebo → ROS |
+
+  - **디버깅 / 점검 사항:**
+    - 월드 파일을 `6_gazebo` 패키지에서 가져오므로 `6_gazebo`도 빌드되어 있어야 한다.
+    - Nav2가 `cmd_vel`을 발행할 때 타입이 브리지 설정의 타입과 같아야 로봇이 움직인다. 타입이 다르면 로봇이 반응하지 않는다.
+    - `TURTLEBOT3_MODEL` 환경 변수가 없으면 `spawn_my_burger_edit.launch.py`에서 `KeyError`가 난다. (`export TURTLEBOT3_MODEL=burger`)
+
+### 1.2 적용된 이론 및 기술
+- **Nav2 시뮬레이션 구성:** 시뮬레이터가 `/scan`, `/odom`, `/tf`, `/imu`를 ROS 토픽으로 내보내고, Nav2가 계산한 속도 명령(`/cmd_vel`)을 받아 로봇이 움직인다. 이 양방향 연결이 `ros_gz_bridge`이다.
+- **launch 재사용:** 이미 만든 월드 / 생성 launch를 `IncludeLaunchDescription`으로 조합해 실행한다.
+
+### 1.3 구현 결과
+[실습 1 결과 - Gazebo 캡처로 교체]
+- **결과 분석:** `ros2 launch 9_navigation my_nav_world.launch.py`를 실행하면 커스텀 월드의 (−2.0, −0.5)에 TurtleBot3가 생성되고 `/scan`, `/odom`, `/tf`가 발행된다.
+
+---
+
+## 2. [실습 2] 지도 파일과 RViz2 설정 (`map`, `rviz2`)
+
+### 2.1 실습 수행 과정
+- **실습 목표:** SLAM으로 만든 지도를 파일로 저장해 Nav2의 Static Layer와 AMCL이 읽을 수 있게 하고, RViz2에서 Costmap과 AMCL 파티클을 볼 수 있는 설정 파일을 만든다.
+- **환경 / 회로 구성:** Ubuntu 24.04 + ROS 2 Jazzy, `nav2_map_server`, RViz2
+- **코드 구현 및 디버깅:**
+  - **지도 파일 (`map/`):** 지도 3개를 `.pgm`(이미지)과 `.yaml`(설명서) 쌍으로 저장했다. 지도는 `ros2 run nav2_map_server map_saver_cli -f <경로>/<지도 이름>`으로 저장한다.
+
+    | 지도 | `resolution` (m/pixel) | `origin` (x, y, yaw) |
+    | :--- | :---: | :---: |
+    | `custom_world` | 0.050 | (−2.383, −2.378, 0) |
+    | `world_map` | 0.050 | (−0.903, −2.400, 0) |
+    | `world_map01` | 0.010 | (−0.950, −2.075, 0) |
+
+    - 세 지도 모두 `mode: trinary`, `negate: 0`, `occupied_thresh: 0.65`, `free_thresh: 0.196`이다.
+    - `world_map`은 20261205 실습(SLAM Toolbox 지도 작성)에서 만든 지도이다.
+    - `custom_world`는 수업에서 제공받은 커스텀 월드(`custom_world.world`)의 지도 파일이다.
+    - `world_map01`은 `world_map`을 만든 월드에서, SLAM Toolbox 설정 파일(`mapper_params_online_async.yaml`)의 `resolution`을 0.05에서 0.01로 바꿔 만든 지도이다.
+  - **RViz2 설정 파일 (`rviz2/`):** `rviz2 -d <경로>/<파일>.rviz`로 불러온다. 공통으로 Fixed Frame은 `map`이고, RobotModel(`/robot_description`), LaserScan(`/scan`), Map(`/map`), TF, ParticleCloud(`/particle_cloud`), PoseWithCovariance(`/amcl_pose`)가 들어 있다.
+
+    | 파일 | 추가로 표시하는 항목 |
+    | :--- | :--- |
+    | `test_map.rviz` | 기본 구성 (지도, 로봇, 스캔, 파티클) |
+    | `particle_pos.rviz` | AMCL 파티클(`/particle_cloud`)과 추정 자세(`/amcl_pose`) 확인용 |
+    | `costmap.rviz` | Global Costmap(`/global_costmap/costmap`), 그 Layer(`obstacle_layer`, `static_layer`), 로봇 footprint(`/global_costmap/published_footprint`) |
+    | `global_local_cost.rviz` | 위 항목에 Local Costmap(`/local_costmap/costmap`) 추가 |
+
+    - RViz2의 도구 토픽은 `/initialpose`(초기 위치 지정)와 `/goal_pose`(목표 지점 지정)이다.
+  - **디버깅 / 점검 사항:**
+    - `.yaml`의 `image`는 같은 폴더의 `.pgm` 파일 이름이므로, 파일 이름을 바꾸면 `image` 값도 같이 바꿔야 한다.
+    - `origin`은 지도 이미지의 **좌측 하단**이 `map` 프레임에서 놓이는 위치이다. 지도를 만들 때의 시작 위치에 따라 지도마다 값이 다르다.
+
+### 2.2 적용된 이론 및 기술
+- **지도 파일 형식:** `.pgm`은 grayscale 이미지이고, `.yaml`은 지도 설명서이다. (자세한 항목은 20261205 README의 5.2)
+  - `occupied_thresh` 0.65보다 점유 확률이 크면 occupied, `free_thresh` 0.196보다 작으면 free, 그 사이는 unknown으로 판단한다.
+- **Costmap 시각화:** 지도(Static Layer), 실시간 장애물(Obstacle Layer), 팽창(Inflation) 결과를 RViz2의 Map 디스플레이로 각각 보면 Layer별 역할을 비교할 수 있다.
+
+### 2.3 구현 결과
+- **결과 분석:** `rviz2 -d rviz2/costmap.rviz`로 열면 Global Costmap의 Layer들이 겹쳐 표시되고, `global_local_cost.rviz`로 열면 로봇 주변의 Local Costmap까지 볼 수 있다.
+
+---
+
+## 3. [실습 3] Nav2 Bringup과 Costmap, Planner, Controller 설정 (`10_costmap`)
+
+### 3.1 실습 수행 과정
+- **실습 목표:** Nav2의 `bringup` launch를 복사해 내 파라미터 파일(`nav2_params.yaml`)을 사용하도록 만들고, Costmap, Planner, Controller(MPPI) 설정을 확인하며 목표 지점까지 자율주행한다.
+- **환경 / 회로 구성:**
+  - Ubuntu 24.04 + ROS 2 Jazzy, 패키지 `10_costmap`, 실습 1의 시뮬레이션(`9_navigation`)과 실습 2의 지도를 함께 사용한다.
+  - Nav2 구성
+
+    ```text
+    map_server ──(/map)──▶ amcl ──(map→odom TF)──▶ planner_server ──▶ controller_server ──(/cmd_vel)──▶ 로봇
+                                                        ▲                  ▲
+                                          global_costmap (Static + Obstacle + Inflation)    local_costmap (Voxel + Inflation)
+    bt_navigator (전체 총괄) ── behavior_server (복구 동작)
+    ```
+
+- **코드 구현 및 디버깅:**
+  - **초기화 (Config):** `setup.py`에서 `glob`으로 `launch/*.launch.py`와 `config/*.yaml`을 등록한다.
+  - **메인 로직 (`nav_bringup_costmap.launch.py`):** `nav2_bringup`의 `bringup_launch.py`를 복사해 파라미터 파일의 기본값만 내 패키지의 `config/nav2_params.yaml`로 바꾼 파일이다.
+
+    | launch 인자 | 기본값 | 의미 |
+    | :--- | :---: | :--- |
+    | `map` | (빈 값) | 불러올 지도 `.yaml` 전체 경로 |
+    | `slam` | False | True면 SLAM 실행, False면 지도 기반 위치 추정(AMCL) |
+    | `use_localization` | True | 위치 추정 사용 |
+    | `use_sim_time` | **false** | 시뮬레이션 시간 사용 (시뮬레이션에서는 `true`로 지정) |
+    | `params_file` | `10_costmap/config/nav2_params.yaml` | Nav2 파라미터 파일 |
+    | `autostart` | true | 시작하면 Lifecycle 노드를 자동으로 Active로 전환 |
+    | `use_composition` | True | 하나의 컨테이너(`nav2_container`)에서 노드를 함께 실행 |
+
+    - `slam`과 `use_localization`에 따라 `slam_launch.py` 또는 `localization_launch.py`(map_server + AMCL)를 실행하고, 항상 `navigation_launch.py`(planner, controller, bt_navigator, behavior 등)를 실행한다.
+  - **파라미터 파일 (`nav2_params.yaml`) 주요 설정:**
+
+    | 노드 | 파라미터 | 값 | 의미 |
+    | :--- | :--- | :---: | :--- |
+    | `amcl` | `min_particles` / `max_particles` | 500 / 2000 | 파티클 수 범위 (AMCL은 가변) |
+    | | `laser_model_type` | `likelihood_field` | 센서 모델 |
+    | | `update_min_d` / `update_min_a` | 0.25 / 0.2 | 이만큼 움직이거나 회전해야 갱신 |
+    | | `robot_model_type` | `DifferentialMotionModel` | 차동 구동 모션 모델 |
+    | `planner_server` | `plugin` | `NavfnPlanner` | Global Planner |
+    | | `use_astar` | false | false이면 **Dijkstra**, true이면 A* |
+    | | `tolerance` / `allow_unknown` | 0.5 / true | 목표 허용 오차 / unknown 영역 통과 허용 |
+    | `controller_server` | `controller_frequency` | 20.0 Hz | 제어 주기 |
+    | | `FollowPath.plugin` | `MPPIController` | Local Planner / Controller |
+    | | `xy_goal_tolerance` / `yaw_goal_tolerance` | 0.25 / 0.25 | 목표 도착 판정 허용 오차 |
+    | `local_costmap` | `rolling_window`, `width` × `height` | true, 3 × 3 m | 로봇 중심의 작은 사각형 지도 |
+    | | `global_frame` | `odom` | 로봇 Frame 기준으로 움직임 |
+    | | `plugins` | `voxel_layer`, `inflation_layer` | |
+    | | `update_frequency` | 5.0 Hz | |
+    | `global_costmap` | `global_frame` | `map` | |
+    | | `plugins` | `static_layer`, `obstacle_layer`, `inflation_layer` | |
+    | | `track_unknown_space` | true | unknown 영역을 구분해 관리 |
+    | | `update_frequency` | 1.0 Hz | |
+    | 두 costmap 공통 | `resolution` | 0.05 | cell 1개 = 0.05 m |
+    | | `inflation_radius` / `cost_scaling_factor` | 0.70 / 3.0 | 장애물 주변 팽창 반경 / 비용 감소 정도 |
+    | | `scan.obstacle_max_range` / `raytrace_max_range` | 2.5 / 3.0 | LiDAR 장애물 표시 / 제거(clearing) 범위 |
+    | `behavior_server` | `behavior_plugins` | spin, backup, drive_on_heading, assisted_teleop, wait | 복구(위기 탈출) 동작 |
+    | `bt_navigator` | `navigators` | navigate_to_pose, navigate_through_poses | 총괄 Navigator |
+
+  - **MPPI Controller 설정 (`FollowPath`):**
+
+    | 파라미터 | 값 | 의미 |
+    | :--- | :---: | :--- |
+    | `batch_size` | 2000 | 한 번에 시뮬레이션하는 가상 경로(시나리오) 수 |
+    | `time_steps` / `model_dt` | 56 / 0.05 | 예측 길이 56 step × 0.05 s = 2.8 s |
+    | `vx_max` / `vx_min` / `wz_max` | 0.5 / −0.35 / 1.9 | 최대 속도 제한 |
+    | `vx_std` / `wz_std` | 0.2 / 0.4 | 속도 샘플링에 더하는 노이즈의 표준편차 |
+    | `motion_model` | `DiffDrive` | 차동 구동 모델 |
+    | `critics` | 8개 | `ConstraintCritic`, `CostCritic`, `GoalCritic`, `GoalAngleCritic`, `PathAlignCritic`, `PathFollowCritic`, `PathAngleCritic`, `PreferForwardCritic` |
+    | `PathAlignCritic.cost_weight` | 14.0 | 경로 정렬 점수 가중치 (critic 중 가장 큼) |
+
+    - Critic마다 `cost_weight`(점수 가중치), `threshold_to_consider`(적용 거리) 등을 가진다. 가중치가 클수록 그 기준이 결과에 크게 반영된다.
+    - 실행 중에도 Critic 파라미터를 확인하고 수정할 수 있다.
+      ```bash
+      ros2 param list /controller_server
+      ros2 param get /controller_server FollowPath.<Critic 이름>.<항목>
+      ros2 param set /controller_server FollowPath.<Critic 이름>.<항목> <숫자>
+      ```
+  - **실행 방법 (순서대로 터미널을 나눠 실행):**
+    ```bash
+    ros2 launch 9_navigation my_nav_world.launch.py
+    ros2 launch 10_costmap nav_bringup_costmap.launch.py map:=<경로>/custom_world.yaml use_sim_time:=true autostart:=true
+    rviz2 -d <경로>/costmap.rviz
+    ```
+    - RViz2에서 **2D Pose Estimate**(`/initialpose`)로 초기 위치를 지정하고, **Nav2 Goal**(`/goal_pose`)로 목표 지점을 지정한다.
+  - **디버깅 / 점검 사항:**
+    - `use_sim_time`의 기본값이 `false`이므로 시뮬레이션에서는 반드시 `use_sim_time:=true`로 실행해야 한다. 시간이 맞지 않으면 TF와 센서 데이터가 시간 초과로 버려져 Costmap이 갱신되지 않는다.
+    - `map:=`에는 `.yaml` 파일의 전체 경로를 쓴다. 빈 값이면 지도를 불러오지 못한다.
+    - AMCL은 초기 위치가 없으면 위치를 모른다. RViz2의 2D Pose Estimate로 초기 위치를 알려 주어야 한다.
+    - `global_costmap`의 `robot_radius`는 0.5로, 기본값(0.22)보다 크게 설정되어 있다. 값이 크면 좁은 통로를 지나지 못한다고 판단해 경로가 막힐 수 있다.
+    - `local_costmap`에는 `static_layer` 설정이 정의되어 있지만 `plugins`에는 `voxel_layer`와 `inflation_layer`만 있어 실제로 사용되지 않는다.
+    - Lifecycle 상태 확인: `ros2 lifecycle get /bt_navigator`, `/planner_server`, `/controller_server`, `/behavior_server`
+
+### 3.2 적용된 이론 및 기술
+- **Navigation2:** 서버들이 Action 통신으로 연결되고 Behavior Tree가 전체 흐름을 결정한다. (4장 참고)
+- **Costmap:** 지도(Static Layer)에 실시간 측정(Obstacle / Voxel Layer)을 더하고, 장애물 주변을 팽창(Inflation Layer)시켜 로봇이 안전하게 갈 수 있는 정도를 비용으로 나타낸다.
+- **Global Planner(NavFn):** `use_astar: false`이면 Dijkstra, `true`이면 A*로 경로를 계산한다. 이번 설정은 Dijkstra이다.
+- **MPPI Controller:** 수많은 가상 경로를 시뮬레이션해 Critic 점수가 높은 경로들의 가중 평균으로 속도 명령을 만든다.
+- **AMCL:** 지도 위에서 파티클 필터로 위치를 추정한다. `map → odom` TF를 발행해 odom의 누적 오차를 보정한다. (20261129 이론 참고)
+
+### 3.3 구현 결과
+[실습 3 결과 - RViz2 캡처로 교체]
+- **결과 분석:** 초기 위치와 목표 지점을 지정하면 Global Costmap 위에 전역 경로(`/plan`)가 나타나고, 로봇이 Local Costmap으로 장애물을 피하며 목표까지 이동한다. 파티클은 이동하면서 로봇 주변으로 모인다.
+
+---
+
+## 4. [참고 이론] Navigation2와 경로 계획, 제어
+
+### 4.1 Navigation2
+- 서버들이 **Action 통신**으로 연결되고 **Behavior Tree**가 전체 흐름을 결정한다.
+- **Action Server**
+
+  | 서버 | 역할 |
+  | :--- | :--- |
+  | Planner server | 경로 계획 |
+  | Controller server | 경로 추종과 제어 |
+  | Behavior server | 위기 탈출 (복구 동작) |
+  | BT Navigator server | 전체 총괄 |
+
+- **Lifecycle Node:** 안전을 위해 순서와 상태를 관리한다. 4대 상태는 Unconfigured, Inactive, Active, Finalized이다. (20261205 README의 4.2 참고)
+
+### 4.2 계획 (Global Planner)
+- **목표:** 안전하게 가는 것이 목표이다.
+- **Global planner:** 경로를 짜는 것이며, 결과가 **Global path**(전역 경로)이다.
+- **Costmap (비용지도):** 각 cell은 `uint8`(0~255) 값이다.
+
+  | 값 | 이름 | 의미 |
+  | :---: | :--- | :--- |
+  | 255 | `NO_INFORMATION` | 정보 없음 |
+  | 254 | `LETHAL_OBSTACLE` | 확실한 장애물 |
+  | 253 | `INSCRIBED_INFLATED_OBSTACLE` | 로봇이 닿는 거리 안 (충돌 위험) |
+  | 1 ~ 252 | Traversable / Inflation Area | 지나갈 수 있지만 장애물에 가까울수록 비용 증가 |
+  | 0 | `FREE_SPACE` | 빈 공간 |
+
+- **Costmap의 Layers**
+
+  | Layer | 설명 |
+  | :--- | :--- |
+  | Static Layer | `map.yaml` 기반 |
+  | Obstacle Layer / Voxel Layer | 장애물 레이어, 실시간 측정 |
+  | Inflation Layer | 장애물 주변을 팽창시켜 비용 부여 |
+
+- **Global planner 알고리즘**
+
+  | 알고리즘 | 설명 | 식 |
+  | :--- | :--- | :--- |
+  | **Dijkstra** | 출발지부터 모든 격자를 탐색해 최소 비용 경로를 구함 (BFS). 항상 최적 경로를 찾지만 연산량과 메모리가 큼 | $f(n) = g(n)$ |
+  | **A\*** | Dijkstra + 휴리스틱. 목적지 방향을 먼저 탐색해 빠름 | $f(n) = g(n) + h(n)$ |
+
+  - $g(n)$: 시작 지점에서 현재 노드 $n$까지 실제로 이동한 비용
+  - $h(n)$: 현재 노드 $n$에서 목표 지점까지의 예상 비용 (Heuristics)
+  - $f(n)$: 시작 지점부터 목표 지점까지의 전체 예상 비용
+
+### 4.3 Action: Frontier Exploration
+- **Frontier Exploration:** 경계값(Frontier)을 목표로 삼아 탐색한다.
+  1. **Frontier 후보 생성:** Free cell 주변의 Unknown cell
+  2. **후보 중 목표점 선택:** 거리, 예상 cost, 새로운 영역의 크기 등을 기준으로 선택
+  3. **해당 목표를 Goal로 전달**
+
+### 4.4 Local planner / Controller
+- **Local path**는 Global path와 다르다. 전역 경로를 따라가면서 장애물을 피하는 지역 경로이다.
+- **Local Planner**
+  - Local costmap 기반이다.
+  - 실시간성을 위해 빠른 주기(20 Hz)로 계산한다.
+- **Local costmap**
+  - 로봇을 중심으로 하는 작은 사각형(rolling window) 형태의 지도이다.
+  - 로봇 Frame 기준이다.
+  - Local Planner가 장애물 회피 경로와 명령을 만드는 데 사용한다.
+
+### 4.5 Trajectory
+- 시간에 따라 로봇이 움직인 경로이다.
+- 종류: `/plan`, `/transformed_global_plan`, `/optimal_trajectory`
+
+### 4.6 Look-ahead
+- 경로는 이산화된 직선의 경로(점은 way_point)이지만, 로봇의 실제 움직임은 연속적이다. 그래서 **멀리 있는 점을 바라보며** 움직인다.
+- **Look-ahead 과정**
+  1. 로봇의 위치 파악: 경로 상 어디에 있는지, 가장 가까운 way_point를 유클리드 거리로 찾는다.
+  2. Look-ahead point 설정: 거리 기반 목표점
+  3. Look-ahead point 좌표를 로봇 Frame으로 변환
+  4. 곡률 계산
+  5. 바퀴 속도 계산 및 전달
+- **Look-ahead distance 조정:** 거리를 어떻게 정하느냐에 따라 주행이 달라진다.
+- **single look-ahead의 문제점과 해결책:** 거리 단축, 방향 검사, adaptive look-ahead
+
+### 4.7 제어 알고리즘
+
+| 알고리즘 | 특징 |
+| :--- | :--- |
+| **DWA / DWB** (DWA 기반) | 현재 위치에서 특정 시간 동안 갈 수 있는 모든 경로를 비교 |
+| **TEB** | 조향 시스템에서 사용, 비선형 연산 |
+| **MPPI** | 예측 제어 + 확률적 시뮬레이션 (아래) |
+
+- **MPPI (Model Predictive Path Integral)**
+  - 비선형 수학 방정식을 계산하지 않는다.
+  - 수많은 가상 시나리오를 시뮬레이션한다.
+  - 점수(critic) 상위권 시나리오를 가중 평균한다.
+  - GPU나 CPU 멀티스레딩이 필요하다.
+  - **MPPI Critic:** 시나리오를 평가하는 기준으로, 각각 가중치(`cost_weight`)를 가진다. (실습 3의 MPPI 설정 표 참고)
+
+### 4.8 Decision Making: FSM vs Behavior Tree
+
+| 구분 | FSM | Behavior Tree |
+| :---: | :--- | :--- |
+| 구조 | 그래프 구조, 상태와 전이 | 트리 구조, Node로 구성 |
+| 장점 | 단순한 흐름에 적합 | 다양한 조건과 예외 처리가 복잡하게 얽힌 경우에 적합 |
+| 단점 | 상태와 조건 / 전이가 늘어날수록 복잡도가 기하급수적으로 증가 | - |
+
+- **Behavior Tree**
+  - **실행 노드(leaf)**와 **제어 노드(Internal / Inner Node)**로 구성된다.
+  - 각 노드는 **success / failure / running** 상태를 반환한다.
+  - **Tick** 단위로 평가하고 실행한다.
+
+  | 제어 노드 | 설명 |
+  | :--- | :--- |
+  | Fallback (= Selector) | 자식을 차례로 실행해 하나가 성공하면 성공 |
+  | Reactive Fallback | 매 tick마다 모든 child를 다시 실행 |
+  | Reactive Sequence | 매 tick마다 순차 노드를 다시 평가 |
+  | Pipeline Sequence | 중단 없이 실행 |
+  | Recovery Node | child를 2개로 제한. Main Action / Recovery Action |
+  | Round Robin | 모든 노드들을 전부 결과를 내겠다 |
+
+  | Decorator | Composite |
+  | :--- | :--- |
+  | Inverter | Selector (둘 중 하나 선택) |
+  | loop | Sequence (순차 실행) |
+  | Repeater | Parallel (전부 실행, count, 메모리 기반 X) |
+  | Succeeder | |
+  | Failer | |
+
+- **커스텀 Behavior Tree 적용:** `nav2_params.yaml`의 `bt_navigator`에 사용할 BT XML 파일 경로를 지정한다.
+  ```yaml
+  default_nav_to_pose_bt_xml: "$HOME/robot_navigation/colcon_ws/src/<패키지>/behavior_trees/edit/nav_to.xml"
+  default_nav_through_poses_bt_xml: "$HOME/robot_navigation/colcon_ws/src/<패키지>/behavior_trees/edit/nav_thru.xml"
+  ```
+
+---
+
+## 5. 필수 의존성 및 환경 설정 (Dependencies & Environment)
+
+- **시뮬레이터 / 개발 환경:**
+  - Ubuntu 24.04, ROS 2 Jazzy, Python 3, colcon
+  - Gazebo (gz sim), RViz2
+  - workspace: `~/robot_navigation/colcon_ws`
+- **환경 변수:** `TURTLEBOT3_MODEL=burger`, `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp` (자세한 설정은 20261205 README의 6장)
+- **필수 라이브러리 및 패키지:**
+  - Nav2: `navigation2`, `nav2_bringup`, `nav2_map_server`
+  - 시뮬레이션: `turtlebot3_gazebo`, `ros_gz_sim`, `ros_gz_bridge`, `ros_gz_image`
+  - 앞선 실습의 패키지: `6_gazebo`(월드 파일)
+  - 설치 명령
+    ```bash
+    sudo apt install ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-nav2-map-server
+    ```
+
+---
+
+## 6. 제출 파일 구성 및 실행 방법 (File Structure & How to Run)
+
+### 6.1 파일 구성
+```text
+20261206/
+├── README.md
+├── 9_navigation/                          # Ex 1
+│   ├── launch/my_nav_world.launch.py
+│   ├── launch/spawn_my_burger_edit.launch.py
+│   ├── config/turtlebot3_burger_bridge.yaml
+│   └── models/turtlebot3_burger/
+├── 10_costmap/                            # Ex 3
+│   ├── launch/nav_bringup_costmap.launch.py
+│   └── config/nav2_params.yaml
+├── map/                                   # Ex 2
+│   ├── custom_world.pgm / .yaml
+│   ├── world_map.pgm / .yaml
+│   └── world_map01.pgm / .yaml
+└── rviz2/                                 # Ex 2
+    ├── test_map.rviz
+    ├── particle_pos.rviz
+    ├── costmap.rviz
+    └── global_local_cost.rviz
+```
+
+### 6.2 실행 방법
+1. 패키지를 workspace의 `src/`에 두고 빌드한다. (`9_navigation`은 `6_gazebo`의 월드를 쓰므로 함께 빌드)
+   ```bash
+   cd ~/robot_navigation/colcon_ws
+   colcon build --packages-select 6_gazebo 9_navigation 10_costmap
+   source install/setup.bash
+   ```
+2. **Ex 1 (시뮬레이션):**
+   ```bash
+   ros2 launch 9_navigation my_nav_world.launch.py
+   ```
+3. **Ex 3 (Nav2):** 시뮬레이션을 실행한 상태에서 다른 터미널에서 실행한다.
+   ```bash
+   ros2 launch 10_costmap nav_bringup_costmap.launch.py map:=<경로>/map/custom_world.yaml use_sim_time:=true autostart:=true
+   ```
+4. **Ex 2 (RViz2):**
+   ```bash
+   rviz2 -d <경로>/rviz2/costmap.rviz
+   ```
+   - Lifecycle 확인: `ros2 lifecycle get /bt_navigator`
+   - Costmap 확인: RViz2에서 Add → By topic → `/global_costmap`, `/local_costmap`
+
+---
+
+## 7. 기타 참고 사항 (Notes & References)
+
+- **주의 사항:**
+  - 새 터미널을 열 때마다 `source install/setup.bash`가 필요하다. (`~/.bashrc`에 등록해 두었으면 생략 가능)
+  - 시뮬레이션이 이상하면(로봇 실종·복제 등) `pkill -9 gz`, `pkill -9 gz_sim`, `pkill -9 ruby`로 프로세스를 정리한 뒤 다시 실행한다.
+  - Nav2 실행 중에 `simple_oa_and_escape` 같은 다른 주행 노드를 함께 실행하면 `/cmd_vel`을 서로 덮어써 로봇이 임의로 움직인다.
+  - `map:=`에 지정한 지도의 `origin`과 로봇의 시작 위치(−2.0, −0.5)가 맞아야 AMCL이 초기 위치를 맞출 수 있다.
