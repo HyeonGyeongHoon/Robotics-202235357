@@ -12,7 +12,7 @@
 | 번호 | 실습 주제 | 사용 보드 / 환경 | 핵심 이론 및 기술 |
 | :---: | :--- | :--- | :--- |
 | **Ex 1** | SLAM Toolbox로 TurtleBot3 지도 작성 (`5_slam`) | Ubuntu 24.04 + ROS 2 Jazzy / Gazebo, slam_toolbox, RViz2 | Online Async SLAM, Occupancy Grid Map, 자동 주행 |
-| **Ex 2** | 장애물을 추가한 커스텀 Gazebo 월드 (`6_gazebo`) | Ubuntu 24.04 + ROS 2 Jazzy / Gazebo (gz sim), ros_gz_sim | `.world` 파일, `IncludeLaunchDescription`으로 구성한 launch |
+| **Ex 2** | 커스텀 Gazebo 월드 실행 (`6_gazebo`) | Ubuntu 24.04 + ROS 2 Jazzy / Gazebo (gz sim), ros_gz_sim | `.world` 파일, `IncludeLaunchDescription`으로 구성한 launch |
 | **Ex 3** | EKF 기반 Sensor Fusion 설정 (`7_sensor_fusion`) | Ubuntu 24.04 + ROS 2 Jazzy / robot_localization | Extended Kalman Filter, odom + IMU 융합 |
 | **Ex 4** | 커스텀 설정 패키지로 모델, SLAM 파라미터 관리 (`8_custom_config`) | Ubuntu 24.04 + ROS 2 Jazzy / slam_toolbox, ros_gz_bridge | Custom Config, 파라미터 파일, 모델(SDF), 브리지 설정 |
 | **참고** | SLAM Mapping, SLAM Cycle, Frontend / Backend, Factor Graph, Sensor Fusion, EKF (이론 정리) | - | Occupancy Grid, Bayesian Filter, Loop Closure |
@@ -76,13 +76,13 @@
 
 ---
 
-## 2. [실습 2] 장애물을 추가한 커스텀 Gazebo 월드 (`6_gazebo`)
+## 2. [실습 2] 커스텀 Gazebo 월드 실행 (`6_gazebo`)
 
 ### 2.1 실습 수행 과정
-- **실습 목표:** 기본 TurtleBot3 월드에 직접 만든 장애물을 추가한 월드 파일을 만들고, 이 월드에서 TurtleBot3가 시작되도록 launch 파일을 구성한다.
+- **실습 목표:** 수업에서 제공받은 커스텀 월드 파일(`custom_world.world`)을 사용해 TurtleBot3가 이 월드에서 시작되도록 launch 파일을 구성한다.
 - **환경 / 회로 구성:**
   - Ubuntu 24.04 + ROS 2 Jazzy, 패키지 `6_gazebo` (ament_python)
-  - 월드 파일: `6_gazebo/worlds/custom_world.world` (월드 이름 `dqn`)
+  - 월드 파일: 수업에서 제공받은 `6_gazebo/worlds/custom_world.world` (월드 이름 `dqn`)
 - **코드 구현 및 디버깅:**
   - **초기화 (Config):** `setup.py`의 `data_files`에 launch 파일과 월드 파일을 등록한다. 등록하지 않으면 `colcon build` 후에도 설치 폴더에 복사되지 않아 launch가 파일을 찾지 못한다.
     ```python
@@ -427,7 +427,7 @@
 │   └── 5_slam/random_motion.py             # Ex 1: 무작위 주행 노드
 ├── 6_gazebo/
 │   ├── launch/my_world.launch.py           # Ex 2: 커스텀 월드 실행
-│   └── worlds/custom_world.world           # Ex 2: 장애물을 추가한 월드
+│   └── worlds/custom_world.world           # Ex 2: 수업에서 제공받은 커스텀 월드
 ├── 7_sensor_fusion/
 │   ├── config/ekf.yaml                     # Ex 3: EKF 파라미터
 │   └── launch/sensor_fusion.launch.py      # Ex 3: EKF 포함 실행
