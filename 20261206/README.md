@@ -14,6 +14,7 @@
 | **Ex 1** | Nav2용 월드와 로봇 실행 (`9_navigation`) | Ubuntu 24.04 + ROS 2 Jazzy / Gazebo (gz sim), ros_gz_bridge | 커스텀 월드, 로봇 모델 / 브리지 설정, `cmd_vel` |
 | **Ex 2** | 지도 파일과 RViz2 설정 (`map`, `rviz2`) | Ubuntu 24.04 + ROS 2 Jazzy / nav2_map_server, RViz2 | `map.pgm` / `map.yaml`, Costmap 시각화 |
 | **Ex 3** | Nav2 Bringup과 Costmap, Planner, Controller 설정 (`10_costmap`) | Ubuntu 24.04 + ROS 2 Jazzy / Navigation2 | AMCL, Costmap Layer, NavFn(Dijkstra), MPPI Controller |
+| **Ex 4** | Dijkstra / A* 경로 탐색 실습 (`Dijkstra_AStar_practice.ipynb`) | Python 3 / Jupyter Notebook | Dijkstra, A*, Heuristic(Manhattan), Open / Closed Set |
 | **참고** | Navigation2, 경로 계획, Look-ahead, 제어 알고리즘, Behavior Tree (이론 정리) | - | Global / Local Planner, DWA, TEB, MPPI, BT |
 
 ---
@@ -201,10 +202,10 @@
     - Lifecycle 상태 확인: `ros2 lifecycle get /bt_navigator`, `/planner_server`, `/controller_server`, `/behavior_server`
 
 ### 3.2 적용된 이론 및 기술
-- **Navigation2:** 서버들이 Action 통신으로 연결되고 Behavior Tree가 전체 흐름을 결정한다. (4장 참고)
+- **Navigation2:** 서버들이 Action 통신으로 연결되고 Behavior Tree가 전체 흐름을 결정한다. (5장 참고)
 - **Costmap:** 지도(Static Layer)에 실시간 측정(Obstacle / Voxel Layer)을 더하고, 장애물 주변을 팽창(Inflation Layer)시켜 로봇이 안전하게 갈 수 있는 정도를 비용으로 나타낸다.
 - **Global Planner(NavFn):** `use_astar: false`이면 Dijkstra, `true`이면 A*로 경로를 계산한다. 이번 설정은 Dijkstra이다.
-- **MPPI Controller:** 수많은 가상 경로를 시뮬레이션해 Critic 비용이 낮은 경로들의 가중 평균으로 속도 명령을 만든다. (Critic 조합은 4.7.1 참고)
+- **MPPI Controller:** 수많은 가상 경로를 시뮬레이션해 Critic 비용이 낮은 경로들의 가중 평균으로 속도 명령을 만든다. (Critic 조합은 5.7.1 참고)
 - **AMCL:** 지도 위에서 파티클 필터로 위치를 추정한다. `map → odom` TF를 발행해 odom의 누적 오차를 보정한다. (20261129 이론 참고)
 
 ### 3.3 구현 결과
@@ -212,9 +213,64 @@
 
 ---
 
-## 4. [참고 이론] Navigation2와 경로 계획, 제어
+## 4. [실습 4] Dijkstra / A* 경로 탐색 실습 (`Dijkstra_AStar_practice.ipynb`)
 
-### 4.1 Navigation2
+### 4.1 실습 수행 과정
+- **실습 목표:** 격자 지도에서 Dijkstra와 A*로 시작 노드에서 목표 노드까지의 경로를 구하고, 두 알고리즘이 찾은 경로와 탐색한 노드 수를 비교한다. 실습 3의 NavFn(`use_astar` 값에 따라 Dijkstra 또는 A*)이 사용하는 알고리즘을 직접 구현해 본다.
+- **환경 / 회로 구성:**
+  - Python 3, Jupyter Notebook (표준 라이브러리 `heapq`, `time`만 사용한다.)
+  - 지도 `GRID_MAP`은 8 × 10 격자이며 `0`은 빈 공간, `1`은 벽이다. 좌표는 (행, 열)이다.
+  - 시작 노드 `START = (0, 0)`, 목표 노드 `GOAL = (5, 4)`이다.
+  - 이동은 상하좌우 4방향이고, 한 칸을 이동하는 비용은 1이다.
+- **코드 구현 및 디버깅:**
+  - **초기화 (Config):** 지도, 시작 / 목표 노드, 이동 방향(`neighbors`)을 정의하고, 알고리즘마다 아래 자료구조를 만든다.
+
+    | 변수 | 역할 |
+    | :--- | :--- |
+    | `g_score` | 시작 노드에서 각 노드까지 실제로 이동한 비용 $g(n)$ |
+    | `f_score` (A*만 사용) | $g(n)$에 목표까지의 예상 비용 $h(n)$을 더한 값 |
+    | `came_from` | 각 노드의 부모 노드 (경로 역추적용) |
+    | `closed_set` | 탐색이 끝난 노드의 집합 |
+    | `oheap` | Open Set. `heapq`로 (우선순위, 노드)를 관리해 우선순위가 가장 작은 노드를 꺼낸다. |
+
+  - **메인 로직:**
+    - **`dijkstra()`:** 시작 노드를 `oheap`에 넣고, $g(n)$이 가장 작은 노드를 꺼내 확장한다. 꺼낸 노드가 목표이면 `came_from`을 따라 경로를 되짚어 반환하고, 아니면 `closed_set`에 넣은 뒤 상하좌우 노드의 비용을 갱신한다. 새 비용이 기존 `g_score`보다 작을 때만 `came_from`, `g_score`를 갱신하고 `oheap`에 넣는다.
+    - **`heuristic()`, `astar()`:** `heuristic()`은 두 노드 사이의 Manhattan 거리 `abs(a[0] - b[0]) + abs(a[1] - b[1])`를 반환한다. `astar()`는 `dijkstra()`와 구조가 같고, 우선순위만 $g(n)$ 대신 $f(n) = g(n) + h(n)$을 사용한다.
+  - **디버깅 / 점검 사항:**
+    - `came_from`으로 얻은 경로는 목표 → 시작 순서이므로, 반환할 때 `[::-1]`로 뒤집어야 한다.
+    - 목표에 도달하지 못하고 `oheap`이 비면 경로가 없는 것이므로 `False`를 반환한다.
+    - 탐색한 노드 수는 목표를 꺼내는 시점까지 `closed_set`에 들어간 노드 수로 센다.
+
+### 4.2 적용된 이론 및 기술
+- **Dijkstra:** $f(n) = g(n)$으로, 시작 노드에서 비용이 작은 노드부터 모든 방향으로 탐색한다.
+- **A\*:** $f(n) = g(n) + h(n)$으로, 목표 방향의 노드를 먼저 탐색한다. 이번 실습에서 $h(n)$은 Manhattan 거리이다. (두 알고리즘의 정리는 5.2 참고)
+
+### 4.3 구현 결과
+- **실행 결과:** 두 알고리즘이 찾은 경로는 같다. (`S` 시작, `G` 목표, `*` 경로, `#` 벽)
+
+  ```text
+   S  .  .  .  .  .  .  .  .  .
+   *  #  #  #  #  #  #  #  .  .
+   *  *  .  .  .  .  .  #  .  .
+   .  *  #  #  #  #  .  #  .  .
+   .  *  #  .  .  #  .  #  .  .
+   .  *  #  .  G  #  .  .  .  .
+   .  *  #  #  *  #  #  #  #  .
+   .  *  *  *  *  .  .  .  .  .
+  ```
+
+  | 알고리즘 | 경로 길이 | 탐색한 노드 수 | 실행 시간 |
+  | :--- | :---: | :---: | :---: |
+  | Dijkstra | 13칸 | 45개 | 0.00061976초 |
+  | A* | 13칸 | 32개 | 0.00055005초 |
+
+- **결과 분석:** 두 알고리즘 모두 13칸짜리 같은 길이의 경로를 찾았다. 탐색한 노드 수는 A*가 32개로 Dijkstra의 45개보다 적다. Dijkstra는 $g(n)$만 보고 시작 노드에서 모든 방향으로 퍼져 나가지만, A*는 $h(n)$으로 목표에 가까운 노드를 먼저 탐색하기 때문이다. 실행 시간도 A*가 더 짧지만, 지도가 작아서 차이가 매우 작고 실행할 때마다 값이 달라진다.
+
+---
+
+## 5. [참고 이론] Navigation2와 경로 계획, 제어
+
+### 5.1 Navigation2
 - 서버들이 **Action 통신**으로 연결되고 **Behavior Tree**가 전체 흐름을 결정한다.
 - **Action Server**
 
@@ -227,7 +283,7 @@
 
 - **Lifecycle Node:** 안전을 위해 순서와 상태를 관리한다. 4대 상태는 Unconfigured, Inactive, Active, Finalized이다. (20261205 README의 4.2 참고)
 
-### 4.2 계획 (Global Planner)
+### 5.2 계획 (Global Planner)
 - **목표:** 안전하게 가는 것이다.
 - **Global planner:** 경로를 짜는 것이며, 결과가 **Global path**(전역 경로)이다.
 - **Costmap (비용지도):** 각 cell은 `uint8`(0~255) 값이다.
@@ -259,13 +315,13 @@
   - $h(n)$: 현재 노드 $n$에서 목표 지점까지의 예상 비용 (Heuristics)
   - $f(n)$: 시작 지점부터 목표 지점까지의 전체 예상 비용
 
-### 4.3 Action: Frontier Exploration
+### 5.3 Action: Frontier Exploration
 - **Frontier Exploration:** 경계값(Frontier)을 목표로 삼아 탐색한다.
   1. **Frontier 후보 생성:** Free cell 주변의 Unknown cell
   2. **후보 중 목표점 선택:** 거리, 예상 cost, 새로운 영역의 크기 등을 기준으로 선택
   3. **해당 목표를 Goal로 전달**
 
-### 4.4 Local planner / Controller
+### 5.4 Local planner / Controller
 - **Local path**는 Global path와 다르다. 전역 경로를 따라가면서 장애물을 피하는 지역 경로이다.
 - **Local Planner**
   - Local costmap 기반이다.
@@ -275,11 +331,11 @@
   - 로봇 Frame 기준이다.
   - Local Planner가 장애물 회피 경로와 명령을 만드는 데 사용한다.
 
-### 4.5 Trajectory
+### 5.5 Trajectory
 - 시간에 따라 로봇이 움직인 경로이다.
 - 종류: `/plan`, `/transformed_global_plan`, `/optimal_trajectory`
 
-### 4.6 Look-ahead
+### 5.6 Look-ahead
 - 경로는 이산화된 직선의 경로(점은 way_point)이지만, 로봇의 실제 움직임은 연속적이다. 그래서 **멀리 있는 점을 바라보며** 움직인다.
 - **Look-ahead 과정**
   1. 로봇의 위치 파악: 경로 상 어디에 있는지, 가장 가까운 way_point를 유클리드 거리로 찾는다.
@@ -290,7 +346,7 @@
 - **Look-ahead distance 조정:** 거리를 어떻게 정하느냐에 따라 주행이 달라진다.
 - **single look-ahead의 문제점과 해결책:** 거리 단축, 방향 검사, adaptive look-ahead
 
-### 4.7 제어 알고리즘
+### 5.7 제어 알고리즘
 
 | 알고리즘 | 특징 |
 | :--- | :--- |
@@ -305,7 +361,7 @@
   - GPU나 CPU 멀티스레딩이 필요하다.
   - **MPPI Critic:** 시나리오를 평가하는 기준으로, 각각 가중치(`cost_weight`)를 가진다. (실습 3의 MPPI 설정 표 참고)
 
-#### 4.7.1 MPPI Critic 조합에 따른 차이
+#### 5.7.1 MPPI Critic 조합에 따른 차이
 
 - MPPI는 후보 궤적마다 critic으로 비용을 계산하고, 비용이 낮은 후보를 더 많이 반영해 속도 명령을 정한다. `temperature`가 작을수록 가장 좋은 후보를 더 따른다.
 - 계산한 속도 중 맨 앞의 값만 로봇에 보내고, 0.05초 뒤 다음 제어 주기에 처음부터 다시 계산한다.
@@ -363,7 +419,7 @@
 
 - 값은 한 번에 하나씩만 바꾸고, `visualize: true`로 RViz2의 후보 궤적을 비교한다.
 
-### 4.8 Decision Making: FSM vs Behavior Tree
+### 5.8 Decision Making: FSM vs Behavior Tree
 
 | 구분 | FSM | Behavior Tree |
 | :---: | :--- | :--- |
@@ -400,7 +456,7 @@
 
 ---
 
-## 5. 필수 의존성 및 환경 설정 (Dependencies & Environment)
+## 6. 필수 의존성 및 환경 설정 (Dependencies & Environment)
 
 - **시뮬레이터 / 개발 환경:**
   - Ubuntu 24.04, ROS 2 Jazzy, Python 3, colcon
@@ -411,6 +467,7 @@
   - Nav2: `navigation2`, `nav2_bringup`, `nav2_map_server`
   - 시뮬레이션: `turtlebot3_gazebo`, `ros_gz_sim`, `ros_gz_bridge`, `ros_gz_image`
   - 앞선 실습의 패키지: `6_gazebo`(월드 파일)
+  - Ex 4 (Dijkstra / A*): Python 3와 Jupyter Notebook(또는 VS Code). 표준 라이브러리(`heapq`, `time`)만 사용하므로 추가 설치가 필요 없다.
   - 설치 명령
     ```bash
     sudo apt install ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-nav2-map-server
@@ -418,12 +475,13 @@
 
 ---
 
-## 6. 제출 파일 구성 및 실행 방법 (File Structure & How to Run)
+## 7. 제출 파일 구성 및 실행 방법 (File Structure & How to Run)
 
-### 6.1 파일 구성
+### 7.1 파일 구성
 ```text
 20261206/
 ├── README.md
+├── Dijkstra_AStar_practice.ipynb          # Ex 4
 ├── 9_navigation/                          # Ex 1
 │   ├── launch/my_nav_world.launch.py
 │   ├── launch/spawn_my_burger_edit.launch.py
@@ -443,7 +501,7 @@
     └── global_local_cost.rviz
 ```
 
-### 6.2 실행 방법
+### 7.2 실행 방법
 1. 패키지를 workspace의 `src/`에 두고 빌드한다. (`9_navigation`은 `6_gazebo`의 월드를 쓰므로 함께 빌드)
    ```bash
    cd ~/robot_navigation/colcon_ws
@@ -464,10 +522,11 @@
    ```
    - Lifecycle 확인: `ros2 lifecycle get /bt_navigator`
    - Costmap 확인: RViz2에서 Add → By topic → `/global_costmap`, `/local_costmap`
+5. **Ex 4 (Dijkstra / A*):** `Dijkstra_AStar_practice.ipynb`를 Jupyter Notebook 또는 VS Code에서 열고, 셀을 위에서부터 순서대로 실행한다. (ROS 2 환경이 필요 없다.)
 
 ---
 
-## 7. 기타 참고 사항 (Notes & References)
+## 8. 기타 참고 사항 (Notes & References)
 
 - **주의 사항:**
   - 새 터미널을 열 때마다 `source install/setup.bash`가 필요하다. (`~/.bashrc`에 등록해 두었으면 생략 가능)
