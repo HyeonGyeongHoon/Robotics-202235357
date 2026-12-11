@@ -44,7 +44,7 @@
   - **메인 로직:**
     - **`my_nav_world.launch.py`:** 20261205의 `my_world_edit.launch.py`와 같은 구조이다. `gz_sim.launch.py`로 서버와 GUI를 실행하고, `robot_state_publisher`와 로봇 생성 launch를 가져온다. 시작 위치는 `x_pose=-2.0`, `y_pose=-0.5`이다.
     - **`spawn_my_burger_edit.launch.py`:** `TURTLEBOT3_MODEL` 환경 변수로 모델 폴더를 정하고, `9_navigation/models/.../model.sdf`로 `ros_gz_sim`의 `create` 노드를 실행해 로봇을 생성한다. 이어서 `ros_gz_bridge`의 `parameter_bridge`를 실행한다.
-    - **브리지 설정 파일 경로:** 20261205의 `spawn_my_burger.launch.py`는 `turtlebot3_gazebo`의 기본 설정을 읽었지만, 이번에는 **내 패키지의 `config/turtlebot3_burger_bridge.yaml`**을 읽는다. 따라서 복사해 둔 브리지 설정이 실제로 적용된다.
+    - **브리지 설정 파일 경로:** 20261205의 `spawn_my_burger.launch.py`는 `turtlebot3_gazebo`의 기본 설정을 읽었지만, 이번에는 내 패키지의 `config/turtlebot3_burger_bridge.yaml`을 읽는다. 따라서 복사해 둔 브리지 설정이 실제로 적용된다.
   - **브리지 설정의 `cmd_vel` 타입:** 20261205의 설정은 `geometry_msgs/msg/TwistStamped`였지만, 이번 설정은 `geometry_msgs/msg/Twist`이다. (나머지 항목은 같다.)
 
     | ROS 토픽 | 메시지 타입 | 방향 |
@@ -62,7 +62,6 @@
 - **launch 재사용:** 이미 만든 월드 / 생성 launch를 `IncludeLaunchDescription`으로 조합해 실행한다.
 
 ### 1.3 구현 결과
-[실습 1 결과 - Gazebo 캡처로 교체]
 - **결과 분석:** `ros2 launch 9_navigation my_nav_world.launch.py`를 실행하면 커스텀 월드의 (−2.0, −0.5)에 TurtleBot3가 생성되고 `/scan`, `/odom`, `/tf`가 발행된다.
 
 ---
@@ -177,9 +176,9 @@
     | `vx_std` / `wz_std` | 0.2 / 0.4 | 속도 샘플링에 더하는 노이즈의 표준편차 |
     | `motion_model` | `DiffDrive` | 차동 구동 모델 |
     | `critics` | 8개 | `ConstraintCritic`, `CostCritic`, `GoalCritic`, `GoalAngleCritic`, `PathAlignCritic`, `PathFollowCritic`, `PathAngleCritic`, `PreferForwardCritic` |
-    | `PathAlignCritic.cost_weight` | 14.0 | 경로 정렬 점수 가중치 (critic 중 가장 큼) |
+    | `PathAlignCritic.cost_weight` | 14.0 | 경로 정렬 critic의 가중치 (critic 중 가장 큼) |
 
-    - Critic마다 `cost_weight`(점수 가중치), `threshold_to_consider`(적용 거리) 등을 가진다. 가중치가 클수록 그 기준이 결과에 크게 반영된다.
+    - Critic마다 `cost_weight`(비용 가중치), `threshold_to_consider`(목표와의 거리 기준) 등을 가진다. 가중치가 클수록 그 기준이 결과에 크게 반영된다.
     - 실행 중에도 Critic 파라미터를 확인하고 수정할 수 있다.
       ```bash
       ros2 param list /controller_server
@@ -205,11 +204,10 @@
 - **Navigation2:** 서버들이 Action 통신으로 연결되고 Behavior Tree가 전체 흐름을 결정한다. (4장 참고)
 - **Costmap:** 지도(Static Layer)에 실시간 측정(Obstacle / Voxel Layer)을 더하고, 장애물 주변을 팽창(Inflation Layer)시켜 로봇이 안전하게 갈 수 있는 정도를 비용으로 나타낸다.
 - **Global Planner(NavFn):** `use_astar: false`이면 Dijkstra, `true`이면 A*로 경로를 계산한다. 이번 설정은 Dijkstra이다.
-- **MPPI Controller:** 수많은 가상 경로를 시뮬레이션해 Critic 점수가 높은 경로들의 가중 평균으로 속도 명령을 만든다.
+- **MPPI Controller:** 수많은 가상 경로를 시뮬레이션해 Critic 비용이 낮은 경로들의 가중 평균으로 속도 명령을 만든다. (Critic 조합은 4.7.1 참고)
 - **AMCL:** 지도 위에서 파티클 필터로 위치를 추정한다. `map → odom` TF를 발행해 odom의 누적 오차를 보정한다. (20261129 이론 참고)
 
 ### 3.3 구현 결과
-[실습 3 결과 - RViz2 캡처로 교체]
 - **결과 분석:** 초기 위치와 목표 지점을 지정하면 Global Costmap 위에 전역 경로(`/plan`)가 나타나고, 로봇이 Local Costmap으로 장애물을 피하며 목표까지 이동한다. 파티클은 이동하면서 로봇 주변으로 모인다.
 
 ---
@@ -230,7 +228,7 @@
 - **Lifecycle Node:** 안전을 위해 순서와 상태를 관리한다. 4대 상태는 Unconfigured, Inactive, Active, Finalized이다. (20261205 README의 4.2 참고)
 
 ### 4.2 계획 (Global Planner)
-- **목표:** 안전하게 가는 것이 목표이다.
+- **목표:** 안전하게 가는 것이다.
 - **Global planner:** 경로를 짜는 것이며, 결과가 **Global path**(전역 경로)이다.
 - **Costmap (비용지도):** 각 cell은 `uint8`(0~255) 값이다.
 
@@ -303,9 +301,67 @@
 - **MPPI (Model Predictive Path Integral)**
   - 비선형 수학 방정식을 계산하지 않는다.
   - 수많은 가상 시나리오를 시뮬레이션한다.
-  - 점수(critic) 상위권 시나리오를 가중 평균한다.
+  - 비용(critic)이 낮은 시나리오에 큰 비중을 두고 가중 평균한다.
   - GPU나 CPU 멀티스레딩이 필요하다.
   - **MPPI Critic:** 시나리오를 평가하는 기준으로, 각각 가중치(`cost_weight`)를 가진다. (실습 3의 MPPI 설정 표 참고)
+
+#### 4.7.1 MPPI Critic 조합에 따른 차이
+
+- MPPI는 후보 궤적마다 critic으로 비용을 계산하고, 비용이 낮은 후보를 더 많이 반영해 속도 명령을 정한다. `temperature`가 작을수록 가장 좋은 후보를 더 따른다.
+- 계산한 속도 중 맨 앞의 값만 로봇에 보내고, 0.05초 뒤 다음 제어 주기에 처음부터 다시 계산한다.
+- critic 하나만 바꿔서 해결되는 경우는 드물고, 서로 반대로 당기는 critic을 같이 봐야 한다.
+
+**Critic별 역할** (`cost_weight`는 실습 3의 설정값)
+
+| Critic | 하는 일 | weight |
+| :--- | :--- | :---: |
+| PathAlignCritic | 경로를 따라 이동하지는 않고, 전역 경로와 나란한 궤적을 유지 | 14.0 |
+| PathFollowCritic | 경로를 따라 앞으로 나아가도록 유도 | 5.0 |
+| PathAngleCritic | 경로와의 각도 차이가 클수록 비용을 높여 급커브를 돕는다 | 2.0 |
+| PreferForwardCritic | 후진 궤적의 비용을 높여 후진을 줄임 | 5.0 |
+| GoalCritic | 목표 근처에서 목표 위치로 가까워지게 함 | 5.0 |
+| GoalAngleCritic | 목표 근처에서 로봇 방향을 목표 자세에 맞춤 | 3.0 |
+| CostCritic | 장애물이나 충돌 위험이 큰 영역을 지나는 궤적의 비용을 높임 | 3.81 |
+| ConstraintCritic | 속도·가속도 한계를 넘는 궤적의 비용을 높임 | 4.0 |
+
+**weight는 서로 비교해서 본다**
+- 한 critic의 weight만 올리면 그 기준이 다른 기준보다 우선한다.
+- 어느 쪽을 올릴지는 어떤 critic과 부딪히는지로 정한다.
+
+**목표에 가까워지면 담당이 바뀐다**
+- 경로 계열 critic(PathAlign, PathFollow, PathAngle, PreferForward)은 목표에 가까워지면 고려를 멈추고, 그 뒤는 goal critic이 맡는다.
+- 이번 설정에서는 PathFollow가 목표 1.4 m, 나머지 세 개가 0.5 m 안에서 멈춘다.
+- CostCritic은 평소 장애물 가까운 경로의 비용을 높이지만, 목표 근처(`near_goal_distance`)에서는 이 비용을 적용하지 않아 목표 자세로 부드럽게 들어가게 한다. 사용 값은 1.0 m이다.
+
+**조합별 영향**
+
+| 조합 | 영향 |
+| :--- | :--- |
+| PathAlign ↑ vs CostCritic | PathAlign weight가 너무 크면 동적 장애물을 피해 돌아가지 못한다. 경로가 벽 가까이 지나가면 벽과의 간격이 좁아진 채로 주행한다. |
+| CostCritic ↑ vs 경로 계열 | 장애물 weight가 너무 높으면 비용이 있는 공간에 들어가지 못하고, PathFollow weight를 올리면 이를 줄일 수 있다. 좁은 문 앞에서 진행이 늦어지는 경우가 이에 해당한다. |
+| PathAlign + PathFollow | Align은 경로와 나란하게만 만들고 전진은 Follow가 이끈다. Align만 높고 Follow가 약하면 경로 위에서 속도가 낮아질 수 있다. |
+| PathAngle + PathAlign | PathAngle은 경로 방향으로 몸을 돌리게 한다. 약하면 코너에서 회전 반경이 커질 수 있다. |
+| PreferForward ↑ | 후진 후보가 거의 없어져, 막다른 곳에서는 Behavior의 backup에 의존하게 된다. |
+| Goal + GoalAngle | 목표에서 위치를 먼저 맞추고 방향을 맞춘다. GoalAngle이 너무 크면 도착 직전에 회전을 반복하고, 너무 작으면 방향이 틀어진 채 끝난다. |
+| Constraint | 다른 critic이 급한 움직임을 원해도 속도·가속도 한계 안에서 움직이게 한다. |
+
+**PathAlign이 꺼지는 경우**
+- 전역 경로 중 막힌 부분의 비율이 `max_path_occupancy_ratio`(사용 값 0.05)를 넘으면 PathAlign은 고려되지 않는다.
+- 경로 위에 장애물이 있을 때 경로를 고집하지 않고 돌아가게 하려는 용도이다.
+
+**증상별 조정**
+
+| 증상 | 조정 |
+| :--- | :--- |
+| 경로에서 벗어남 | PathAlign ↑ (우회 능력은 줄어듦) |
+| 벽과의 간격이 좁음 | CostCritic ↑ 또는 PathAlign ↓ |
+| 좁은 곳에서 진행이 늦음 | CostCritic ↓, PathFollow ↑ |
+| 코너에서 회전 반경이 큼 | PathAngle ↑ |
+| 목표에서 방향이 맞지 않음 | GoalAngle ↑ |
+| 목표 직전에서 회전을 반복함 | GoalAngle ↓, goal checker 허용 오차 확인 |
+| 직진 중 좌우로 흔들림 | `wz_std` ↓, `temperature` ↑ |
+
+- 값은 한 번에 하나씩만 바꾸고, `visualize: true`로 RViz2의 후보 궤적을 비교한다.
 
 ### 4.8 Decision Making: FSM vs Behavior Tree
 
@@ -316,26 +372,25 @@
 | 단점 | 상태와 조건 / 전이가 늘어날수록 복잡도가 기하급수적으로 증가 | - |
 
 - **Behavior Tree**
-  - **실행 노드(leaf)**와 **제어 노드(Internal / Inner Node)**로 구성된다.
+  - **실행 노드(leaf)** 와 **제어 노드(Internal / Inner Node)** 로 구성된다.
   - 각 노드는 **success / failure / running** 상태를 반환한다.
   - **Tick** 단위로 평가하고 실행한다.
 
   | 제어 노드 | 설명 |
   | :--- | :--- |
   | Fallback (= Selector) | 자식을 차례로 실행해 하나가 성공하면 성공 |
+  | Sequence | 자식을 차례로 실행해 모두 성공하면 성공 |
+  | Parallel | 모든 child를 실행(순서 무관). 성공 수 ≥ Success Count이면 성공, 실패 수 ≥ Failure Count이면 실패, 둘 다 아니면 Running |
   | Reactive Fallback | 매 tick마다 모든 child를 다시 실행 |
   | Reactive Sequence | 매 tick마다 순차 노드를 다시 평가 |
   | Pipeline Sequence | 중단 없이 실행 |
   | Recovery Node | child를 2개로 제한. Main Action / Recovery Action |
-  | Round Robin | 모든 노드들을 전부 결과를 내겠다 |
+  | Round Robin | Selector / Sequence와 비슷하지만, child가 Success / Failure를 반환하면 다음 tick에 다음 child를 실행 |
 
-  | Decorator | Composite |
-  | :--- | :--- |
-  | Inverter | Selector (둘 중 하나 선택) |
-  | loop | Sequence (순차 실행) |
-  | Repeater | Parallel (전부 실행, count, 메모리 기반 X) |
-  | Succeeder | |
-  | Failer | |
+  | 구분 | 노드 |
+  | :---: | :--- |
+  | Composite | Selector (둘 중 하나 선택), Sequence (순차 실행), Parallel (전부 실행, count, 메모리 기반 X) |
+  | Decorator | Inverter (child 결과를 반대로 바꿈), Loop, Repeater, Succeeder (항상 Success 반환), Failer (항상 Failure 반환) |
 
 - **커스텀 Behavior Tree 적용:** `nav2_params.yaml`의 `bt_navigator`에 사용할 BT XML 파일 경로를 지정한다.
   ```yaml
