@@ -35,7 +35,7 @@ from nav2_common.launch import ReplaceString, RewrittenYaml
 def generate_launch_description():
     # Get the launch directory
     bringup_dir = get_package_share_directory('nav2_bringup')
-    bringup_dir2 = get_package_share_directory('10_costmap')    
+    bringup_dir2 = get_package_share_directory('11_bt')    
     launch_dir = os.path.join(bringup_dir, 'launch')
 
     # Create the launch configuration variables
