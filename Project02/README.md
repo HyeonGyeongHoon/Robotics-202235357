@@ -4,7 +4,7 @@
 - **학번:** 202235357
 - **이름:** 현경훈
 - **제출일:** 2026-12-11
-- **수정일:** 2026-12-11
+- **수정일:** 2026-12-13
 
 ## 1. 프로젝트 수행 과정
 
@@ -48,7 +48,9 @@ MainTree
 ```
 동작 흐름: 주행 파트가 FAILURE → `RecoveryNode`가 복구 파트를 1회 실행(RoundRobin이 한 묶음 선택) → 성공하면 주행 파트를 다시 시도 → 최대 6회 복구 후에도 실패하면 `NavigateRecovery`가 FAILURE가 되어 `bt_navigator`가 목표를 중단하고 로봇이 정지한다. 묶음 안의 노드가 하나라도 FAILURE이면 그 Sequence가 FAILURE가 되고, `RoundRobin`이 같은 호출 안에서 다음 묶음을 실행한다.
 
-**Groot2 캡처:** TODO — `images/bt_edit.png` 추가
+**Groot2 캡처 (수정한 `nav_to.xml`):**
+
+![수정한 Behavior Tree](images/bt_edit.png)
 
 ### 1.6 구현 결과
 > TODO: 시연 후 작성 (잘못된 Initial Pose 시나리오 / 장애물 시나리오별 결과, 소요 시간)
@@ -68,7 +70,7 @@ MainTree
 Project02/
 ├── nav_to.xml                # 수정한 Behavior Tree
 ├── images/
-│   └── bt_edit.png           # Groot2 캡처 (TODO)
+│   └── bt_edit.png           # Groot2 캡처 이미지
 ├── README.md                 # 프로젝트 결과 보고서
 └── nav_to_demo.mp4           # 프로젝트 시연 영상 (TODO)
 ```
@@ -79,13 +81,13 @@ ROS 2, Nav2(`nav2_bringup`, `nav2_behavior_tree`), Gazebo, `turtlebot3` 시뮬�
 
 ### 2.3 실행 방법
 1. 수업에서 사용한 `10_costmap` 패키지를 복사해 `11_bt` 패키지를 만들고, `package.xml`, `setup.py`의 패키지 이름을 `11_bt`로 바꾼다.
-2. `11_bt/behavior_trees/` 폴더를 만들어 제출한 `nav_to.xml`을 넣는다. (`setup.py`의 `data_files`에 `behavior_trees/*.xml` 설치 항목을 추가한다.)
+2. `11_bt/behavior_trees/edit/` 폴더를 만들어 제출한 `nav_to.xml`과 원본 `nav_thru.xml`을 넣는다. (`setup.py`는 `launch`, `config`만 설치하면 되며, BT XML은 아래 3번처럼 `src` 경로를 직접 지정하므로 `data_files`에 추가하지 않는다.)
 3. `config/nav2_params.yaml`의 `bt_navigator` 항목에 아래 두 줄을 추가한다.
    ```yaml
-   default_nav_to_pose_bt_xml: <11_bt 설치경로>/behavior_trees/nav_to.xml
-   default_nav_through_poses_bt_xml: <원본 nav_thru 경로>
+   default_nav_to_pose_bt_xml: "<워크스페이스 절대경로>/src/11_bt/behavior_trees/edit/nav_to.xml"
+   default_nav_through_poses_bt_xml: "<워크스페이스 절대경로>/src/11_bt/behavior_trees/edit/nav_thru.xml"
    ```
-4. `launch/nav_bringup_bt.launch.py`는 `10_costmap`의 launch 파일에서 패키지 이름만 `11_bt`로 바꿔 사용한다.
+4. `launch/nav_bringup_bt.launch.py`는 `10_costmap`의 launch 파일에서 패키지 이름만 `11_bt`로 바꿔 사용한다. (`get_package_share_directory('10_costmap')`를 `'11_bt'`로 바꾸지 않으면 `10_costmap`의 yaml이 로드되어 수정한 BT가 적용되지 않는다.)
 5. 빌드 후 실행한다.
    ```bash
    colcon build --packages-select 11_bt && source install/setup.bash
@@ -95,9 +97,10 @@ ROS 2, Nav2(`nav2_bringup`, `nav2_behavior_tree`), Gazebo, `turtlebot3` 시뮬�
 
 ### 2.4 파일별 세부 설명
 - **`nav_to.xml`:** 수정한 BT. 주행 파트는 원본과 동일하고 복구 `RoundRobin`만 `AvoidObstacles`/`Relocalization` 두 Sequence로 바꾸었다. blackboard 변수 이름(`{path}`, `{goal}`, `{spin_error_code}` 등)은 Nav2가 사용하므로 변경하지 않았다.
+- **`nav2_params.yaml`(`global_costmap`):** `robot_radius`는 수업 설정(`10_costmap`)과 동일하게 0.5로 유지했다. (기본값 0.22 사용 시 좁은 통로로 우회하는 경로가 나와 장애물 시나리오에서 Recovery가 발동하지 않을 수 있다.)
 - **`nav2_params.yaml`:** `bt_navigator`의 `default_nav_to_pose_bt_xml`을 수정한 `nav_to.xml`로 지정한다. 다른 파라미터(AMCL `update_min_a: 0.2`, `update_min_d: 0.25`, `behavior_server`의 회전·후진 속도 등)는 그대로이며 Recovery 시간 계산의 기준이 된다.
 - **`nav_bringup_bt.launch.py`:** `10_costmap`의 launch 파일을 기반으로 패키지 이름만 바꾸었다. `get_package_share_directory('11_bt')`로 params를 찾고, `localization_launch.py`와 `navigation_launch.py`를 include하여 AMCL·Nav2를 함께 실행한다.
-- **`setup.py`:** `behavior_trees` 폴더의 XML을 설치(`data_files`)하도록 추가한다.
+- **`setup.py`:** `10_costmap`과 동일하게 `launch`, `config` 폴더만 설치(`data_files`)하고 패키지 이름을 `11_bt`로 바꾼다. BT XML은 yaml에서 `src` 경로의 절대경로로 직접 읽으므로 설치 항목을 추가하지 않았다.
 
 ### 2.5 참고
 - 이 보고서 작성 시점에는 XML 문법과 노드·포트 이름 검증만 수행했고, ROS2 실행 검증은 TODO 항목으로 남아 있다.
