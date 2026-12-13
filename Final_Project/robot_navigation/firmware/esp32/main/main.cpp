@@ -159,17 +159,24 @@ void IRAM_ATTR encoder_isr(void *argument)
 void encoder_init()
 {
     gpio_config_t config = {};
-    for (const auto &enc : encoders) {
-        config.pin_bit_mask |= (1ULL << enc.pin_a) | (1ULL << enc.pin_b);
-    }
     config.mode = GPIO_MODE_INPUT;
-    config.pull_up_en = GPIO_PULLUP_DISABLE;     // GPIO 34, 35 는 내부 풀업 없음 -> PCB 외부 풀업 사용
     config.pull_down_en = GPIO_PULLDOWN_DISABLE;
     config.intr_type = GPIO_INTR_ANYEDGE;
+
+    // GPIO 34, 35 (FR): 입력 전용, 내부 풀업 없음 → PCB 외부 풀업 사용
+    config.pin_bit_mask = (1ULL << FR_ENC_A) | (1ULL << FR_ENC_B);
+    config.pull_up_en = GPIO_PULLUP_DISABLE;
+    ESP_ERROR_CHECK(gpio_config(&config));
+
+    // 나머지 엔코더 핀: 내부 풀업 사용 (떠 있는 핀의 노이즈 인터럽트 방지)
+    config.pin_bit_mask = (1ULL << FL_ENC_A) | (1ULL << FL_ENC_B) |
+                          (1ULL << RL_ENC_A) | (1ULL << RL_ENC_B) |
+                          (1ULL << RR_ENC_A) | (1ULL << RR_ENC_B);
+    config.pull_up_en = GPIO_PULLUP_ENABLE;
     ESP_ERROR_CHECK(gpio_config(&config));
 
     ESP_ERROR_CHECK(gpio_install_isr_service(0));
-
+    
     for (auto &enc : encoders) {
         enc.prev_state = static_cast<uint8_t>(
             (gpio_get_level(enc.pin_a) << 1) | gpio_get_level(enc.pin_b));
