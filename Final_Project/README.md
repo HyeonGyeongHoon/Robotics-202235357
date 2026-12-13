@@ -315,7 +315,7 @@ Final_Project/
 
 ## 9. 참고 사항
 - `nav2_params.yaml`은 실제 로봇 기준 값이다.
-- `sdkconfig`에 Wi-Fi SSID/비밀번호와 Agent IP가 들어 있다. 다른 환경에서는 `idf.py menuconfig`로 바꿔야 한다.
+- `sdkconfig`의 Wi-Fi SSID/비밀번호는 비워 두었다. 빌드 전에 `idf.py menuconfig`에서 Wi-Fi 정보와 Agent IP(PC IP)를 설정해야 한다.
 - `scripts/idfsh`의 `source` 줄은 ESP-IDF activate 스크립트 경로가 PC마다 달라서 직접 지정해야 한다. (`find ~/.espressif -name 'activate_idf_v5.5.5.sh'`로 찾은 경로를 넣는다)
 - LaserScan 360점(약 1.5 KB)이 micro-ROS 전송 버퍼보다 크면 publish가 안 될 수 있다. `ros2 topic hz /scan`이 0이면 해상도를 2°(180점)로 줄이거나 버퍼 설정을 늘린다.
 
