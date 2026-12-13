@@ -53,7 +53,9 @@ MainTree
 ![수정한 Behavior Tree](images/bt_edit.png)
 
 ### 1.6 구현 결과
-> TODO: 시연 후 작성 (잘못된 Initial Pose 시나리오 / 장애물 시나리오별 결과, 소요 시간)
+> **장애물 시나리오:** 지도에 없는 상자 장애물을 Gazebo에 추가하고 목표를 주었다. 로봇은 LiDAR로 감지한 장애물을 우회해 목표 부근에 도착했다. 시연에서는 `AvoidObstacles` 복구 동작이 실행되는 장면은 확인하지 못했다.
+>
+> **잘못된 Initial Pose 시나리오:** 로봇이 지도 오른쪽 위에 있는 상태에서 Initial Pose를 왼쪽 아래로 지정하고 목표를 주었다. 복구 과정에서 파티클이 지도 전체에 다시 뿌려졌고, 이후 실제 위치로 수렴했다. 로봇은 목표를 지정한 뒤 약 70초 후 목표 부근에 도착했다.
 
 ### 1.7 한계 및 개선 방향
 - **원인을 구분하지 않고 번갈아 실행**한다. 장애물만 막은 상황(위치는 정확)에서도 복구 2, 4, 6번째 호출에서 `ReinitializeGlobalLocalization`이 실행되어, 입자가 비슷한 모양의 다른 방에 수렴하는 오위치 위험이 있다. → `IsPathValid`, `AreErrorCodesPresent`, `IsStuck` 같은 Condition 노드로 원인별 분기를 만드는 개선이 가능하다.
