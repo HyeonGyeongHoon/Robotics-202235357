@@ -1,0 +1,15 @@
+# ROS2 colcon
+build/
+install/
+log/
+__pycache__/
+*.pyc
+
+# ESP-IDF
+managed_components/
+sdkconfig.old
+
+# 편집기/OS
+.vscode/
+.DS_Store
+desktop.ini
