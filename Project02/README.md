@@ -72,7 +72,7 @@ Project02/
 ├── images/
 │   └── bt_edit.png           # Groot2 캡처 이미지
 ├── README.md                 # 프로젝트 결과 보고서
-└── nav_to_demo.mp4           # 프로젝트 시연 영상 (TODO)
+└── nav_to_demo.mp4           # 프로젝트 시연 영상
 ```
 > 패키지 폴더는 제출하지 않는다. 아래 2.3은 `nav_to.xml`을 실행하기 위해 ROS 워크스페이스에서 구성하는 방법이다.
 
@@ -101,6 +101,3 @@ ROS 2, Nav2(`nav2_bringup`, `nav2_behavior_tree`), Gazebo, `turtlebot3` 시뮬�
 - **`nav2_params.yaml`:** `bt_navigator`의 `default_nav_to_pose_bt_xml`을 수정한 `nav_to.xml`로 지정한다. 다른 파라미터(AMCL `update_min_a: 0.2`, `update_min_d: 0.25`, `behavior_server`의 회전·후진 속도 등)는 그대로이며 Recovery 시간 계산의 기준이 된다.
 - **`nav_bringup_bt.launch.py`:** `10_costmap`의 launch 파일을 기반으로 패키지 이름만 바꾸었다. `get_package_share_directory('11_bt')`로 params를 찾고, `localization_launch.py`와 `navigation_launch.py`를 include하여 AMCL·Nav2를 함께 실행한다.
 - **`setup.py`:** `10_costmap`과 동일하게 `launch`, `config` 폴더만 설치(`data_files`)하고 패키지 이름을 `11_bt`로 바꾼다. BT XML은 yaml에서 `src` 경로의 절대경로로 직접 읽으므로 설치 항목을 추가하지 않았다.
-
-### 2.5 참고
-- 이 보고서 작성 시점에는 XML 문법과 노드·포트 이름 검증만 수행했고, ROS2 실행 검증은 TODO 항목으로 남아 있다.
