@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# TODO: 실습 PC의 ~/robot_navigation/scripts/idfsh 내용으로 교체
+#       (source 줄의 activate_idf 경로가 PC마다 다름: find ~/.espressif -name 'activate_idf_v5.5.5.sh')
+
+env -i \
+HOME="$HOME" \
+USER="$USER" \
+TERM="$TERM" \
+DISPLAY="${DISPLAY:-}" \
+XAUTHORITY="${XAUTHORITY:-}" \
+PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+bash --noprofile --norc -c '
+    source "$HOME/<ACTIVATE_IDF_SH_PATH>"
+    export PATH="$IDF_PATH/tools:$PATH"
+    export PATH="$HOME/.local/bin:$PATH"
+    exec bash --noprofile --norc
+'
