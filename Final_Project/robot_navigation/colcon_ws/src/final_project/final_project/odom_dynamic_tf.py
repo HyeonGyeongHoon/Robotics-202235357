@@ -30,6 +30,10 @@ class OdomDynamicTF(Node):
         self.declare_parameter('odom_frame', 'odom')
         self.declare_parameter('base_frame', 'base_footprint')  # URDF 트리의 루트
         self.declare_parameter('max_delta_counts', 2000)     # 한 번에 이보다 많이 변하면 ESP32 리셋으로 판단
+        # 좌/우 이동거리에 쓸 엔코더 (0=FL, 1=FR, 2=RL, 3=RR).
+        # 실습 로봇은 RL 엔코더가 고장(핀 레벨 로그로 A/B 모두 고정 확인)이라 left_wheels:=[0] 으로 실행한다.
+        self.declare_parameter('left_wheels', [FL, RL])
+        self.declare_parameter('right_wheels', [FR, RR])
 
         self.r = self.get_parameter('wheel_radius').value
         self.W = self.get_parameter('wheel_separation').value
@@ -37,6 +41,8 @@ class OdomDynamicTF(Node):
         self.odom_frame = self.get_parameter('odom_frame').value
         self.base_frame = self.get_parameter('base_frame').value
         self.max_delta = self.get_parameter('max_delta_counts').value
+        self.left_idx = list(self.get_parameter('left_wheels').value)
+        self.right_idx = list(self.get_parameter('right_wheels').value)
 
         # count 1개당 바퀴가 굴러간 거리 [m]
         self.m_per_count = 2.0 * math.pi * self.r / self.cpr
@@ -77,9 +83,10 @@ class OdomDynamicTF(Node):
             self.get_logger().warn(f'encoder jump ignored: {delta}')
             return
 
-        # 1) 좌/우 바퀴 이동거리: 같은 쪽 앞뒤 바퀴의 평균
-        d_left = (delta[FL] + delta[RL]) / 2.0 * self.m_per_count
-        d_right = (delta[FR] + delta[RR]) / 2.0 * self.m_per_count
+        # 1) 좌/우 바퀴 이동거리: 같은 쪽에서 사용하는 엔코더의 평균
+        #    (스키드 스티어는 같은 쪽 앞뒤 바퀴가 같은 명령으로 함께 돌므로 한 개만 써도 된다)
+        d_left = sum(delta[i] for i in self.left_idx) / len(self.left_idx) * self.m_per_count
+        d_right = sum(delta[i] for i in self.right_idx) / len(self.right_idx) * self.m_per_count
 
         # 2) 로봇 중심의 전진거리와 회전각
         d_center = (d_left + d_right) / 2.0

@@ -73,7 +73,8 @@ def generate_launch_description():
             package='final_project',
             executable='odom_dynamic_tf',
             output='screen',
-            parameters=[{'wheel_separation': wheel_separation}],
+            # 실습 로봇은 RL 엔코더 고장 → 왼쪽은 FL(0)만 사용. 정상 로봇이면 이 줄의 left_wheels 를 지운다.
+            parameters=[{'wheel_separation': wheel_separation, 'left_wheels': [0]}],
         ),
 
         # 4. SLAM 또는 AMCL + Nav2
